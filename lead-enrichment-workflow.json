@@ -1,0 +1,331 @@
+{
+  "name": "Enrich a list of company websites with emails, phones and team members",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b1000000-0000-4000-8000-000000000001",
+      "name": "Manual trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "b1000000-0000-4000-8000-000000000002",
+      "name": "Read websites from Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        260,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collect the website column into one list for a single Actor run.\nconst websites = $input.all()\n  .map(i => String(i.json.website || '').trim())\n  .filter(Boolean);\nreturn [{ json: { websites: [...new Set(websites)] } }];"
+      },
+      "id": "b1000000-0000-4000-8000-000000000003",
+      "name": "Collect websites",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/datagleaner~website-contact-details-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ websites: $json.websites, maxPagesPerSite: 8, extractPeople: false }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "b1000000-0000-4000-8000-000000000004",
+      "name": "Contact details (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify token (Header Auth)"
+        }
+      },
+      "notes": "Calls datagleaner/website-contact-details-scraper synchronously; one item per website.",
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "website": "={{ $json.website }}",
+            "best_email": "={{ typeof $json.bestEmail === 'object' && $json.bestEmail ? $json.bestEmail.value : ($json.bestEmail || '') }}",
+            "all_emails": "={{ ($json.emailList || []).join(', ') }}",
+            "phones": "={{ ($json.phoneList || []).join(', ') }}",
+            "linkedin": "={{ ($json.linkedin || []).join(', ') }}",
+            "status": "={{ $json.status }}"
+          },
+          "matchingColumns": [
+            "website"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "b1000000-0000-4000-8000-000000000005",
+      "name": "Update sheet: contacts",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1080,
+        200
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/datagleaner~team-page-contacts/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ domains: $json.websites, maxPeoplePerDomain: 10, maxPagesPerDomain: 4 }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "b1000000-0000-4000-8000-000000000006",
+      "name": "Team members (Apify, optional)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        460
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Apify token (Header Auth)"
+        }
+      },
+      "notes": "Optional branch. Calls datagleaner/team-page-contacts; one item per named person.",
+      "notesInFlow": false,
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Group people by company and map each domain back to the website text in your sheet.\nconst host = u => String(u).trim().toLowerCase().replace(/^https?:\\/\\//, '').replace(/^www\\./, '').split('/')[0];\nconst originals = $('Collect websites').first().json.websites;\nconst byHost = {};\nfor (const w of originals) byHost[host(w)] = w;\nconst groups = {};\nfor (const item of $input.all()) {\n  const p = item.json;\n  if (!p.personName) continue;\n  const key = host(p.domain || '');\n  (groups[key] = groups[key] || []).push(\n    p.personName + ' (' + (p.jobTitle || '') + ')' + (p.email ? ' ' + p.email : '')\n  );\n}\nreturn Object.entries(groups).map(([key, people]) => ({\n  json: { website: byHost[key] || key, team_members: people.join('; ') },\n}));"
+      },
+      "id": "b1000000-0000-4000-8000-000000000007",
+      "name": "Group people by website",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        460
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "website": "={{ $json.website }}",
+            "team_members": "={{ $json.team_members }}"
+          },
+          "matchingColumns": [
+            "website"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "b1000000-0000-4000-8000-000000000008",
+      "name": "Update sheet: team members",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1340,
+        460
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "content": "## Enrich a list of company websites with emails, phones and team members\n**Setup (about 5 minutes)**\n1. Make a Google Sheet with a column named `website` (one company site per row, `acme.com` or `https://acme.com`). Add empty columns: `best_email, all_emails, phones, linkedin, status, team_members`.\n2. Create an Apify account and copy your API token (Console > Settings > API & Integrations). In n8n add a **Header Auth** credential: Name = `Authorization`, Value = `Bearer YOUR_APIFY_TOKEN`. Select it on both Apify nodes. The token is never stored in this JSON.\n3. Connect Google Sheets, set the Sheet ID on the read node and both update nodes.\n4. Execute the workflow. Branch 1 (emails, phones, socials) is on. Branch 2 (named team members from team pages, `datagleaner/team-page-contacts`) is **disabled**: right-click its nodes and choose Activate to turn it on.\n\nKeep lists to about 100 sites per run: the synchronous Apify endpoint answers within 5 minutes.",
+        "height": 360,
+        "width": 600,
+        "color": 4
+      },
+      "id": "b1000000-0000-4000-8000-000000000009",
+      "name": "Sticky: setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Who made this\nBoth Actors called here, `datagleaner/website-contact-details-scraper` and `datagleaner/team-page-contacts`, are **Data Gleaner's own products**, and this template was made by Data Gleaner. The Actor IDs are plain settings in the HTTP Request URLs: swap them for other Apify Actors with a similar input if you prefer.\n\n**Pay-per-event price, billed by Apify to your Apify account (no subscription):**\n- Website contact details: US$0.005 per website where at least one email is found (Free-plan list price; volume plans pay less). Sites with no email are free.\n- Team page contacts (branch 2): US$0.004 per named person found. Domains with no team page are free.\n\nExample: 100 sites, 70 with an email = US$0.35. Adding team members for 100 domains with 150 people found = US$0.60 more.",
+        "height": 360,
+        "width": 600,
+        "color": 6
+      },
+      "id": "b1000000-0000-4000-8000-00000000000a",
+      "name": "Sticky: who made this and price",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        600,
+        -200
+      ]
+    }
+  ],
+  "connections": {
+    "Manual trigger": {
+      "main": [
+        [
+          {
+            "node": "Read websites from Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read websites from Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Collect websites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect websites": {
+      "main": [
+        [
+          {
+            "node": "Contact details (Apify)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Team members (Apify, optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact details (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Update sheet: contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Team members (Apify, optional)": {
+      "main": [
+        [
+          {
+            "node": "Group people by website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group people by website": {
+      "main": [
+        [
+          {
+            "node": "Update sheet: team members",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
