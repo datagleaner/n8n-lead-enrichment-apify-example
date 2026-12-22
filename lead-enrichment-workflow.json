@@ -235,7 +235,7 @@
     },
     {
       "parameters": {
-        "content": "## Who made this\nBoth Actors called here, `datagleaner/website-contact-details-scraper` and `datagleaner/team-page-contacts`, are **Data Gleaner's own products**, and this template was made by Data Gleaner. The Actor IDs are plain settings in the HTTP Request URLs: swap them for other Apify Actors with a similar input if you prefer.\n\n**Pay-per-event price, billed by Apify to your Apify account (no subscription):**\n- Website contact details: US$0.005 per website where at least one email is found (Free-plan list price; volume plans pay less). Sites with no email are free.\n- Team page contacts (branch 2): US$0.004 per named person found. Domains with no team page are free.\n\nExample: 100 sites, 70 with an email = US$0.35. Adding team members for 100 domains with 150 people found = US$0.60 more.",
+        "content": "## Who made this\nBoth Actors called here, `datagleaner/website-contact-details-scraper` and `datagleaner/team-page-contacts`, are **Data Gleaner's own products**, and this template was made by Data Gleaner. The Actor IDs are plain settings in the HTTP Request URLs: swap them for other Apify Actors with a similar input if you prefer.\n\n**Pay-per-event price, billed by Apify to your Apify account (no subscription):**\n- Website contact details: US$0.005 per website where at least one email is found (Free-plan list price; volume plans pay less). Sites with no email are free.\n- Team page contacts (branch 2): US$0.008 per named person found. Domains with no team page are free.\n\nExample: 100 sites, 70 with an email = US$0.35. Adding team members for 100 domains with 150 people found = US$0.60 more.",
         "height": 360,
         "width": 600,
         "color": 6
