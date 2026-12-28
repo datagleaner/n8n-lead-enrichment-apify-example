@@ -12,7 +12,7 @@ An importable n8n workflow: read a Google Sheet of company websites, call Apify 
 1. Sheet with a `website` column plus empty columns `best_email, all_emails, phones, linkedin, status, team_members`.
 2. Create the Header Auth credential and select it on both Apify nodes.
 3. Connect Google Sheets and set the Sheet ID on the read and update nodes.
-4. Execute. Keep lists to about 100 sites per run (the sync endpoint answers within 5 minutes).
+4. Execute. Websites go in groups of 25 per request, each capped at US$1 (`maxTotalChargeUsd`), so any sheet length works. Repeated rows and branch pages of one host are sent once and every one of those rows gets the result, joined on the `website` field, not on `domain`.
 
 The Actors (`datagleaner/website-contact-details-scraper`, `datagleaner/team-page-contacts`) are made by the same team as this template; the Actor ID is a plain URL setting you can swap for any other Apify Actor.
 

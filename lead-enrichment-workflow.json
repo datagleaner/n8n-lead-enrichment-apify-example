@@ -44,7 +44,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Collect the website column into one list for a single Actor run.\nconst websites = $input.all()\n  .map(i => String(i.json.website || '').trim())\n  .filter(Boolean);\nreturn [{ json: { websites: [...new Set(websites)] } }];"
+        "jsCode": "const cell = (value) => String(value || '').trim().split(/[\\s;]+|,(?=\\s|https?:|www\\.)/)[0].split(/[?#]/)[0].replace(/[,;]+$/, '');\nconst siteKey = (value) => {\n  const m = /^(?:[a-z][a-z0-9+.-]*:\\/\\/)?([^\\/?#\\s@,;]+\\.[^\\/?#\\s@,;]+)(?=$|[\\/?#])(.*)$/i.exec(cell(value));\n  if (!m) return '';\n  const host = m[1].toLowerCase().replace(/:\\d+$/, '').replace(/\\.$/, '').replace(/^www\\./, '');\n  const path = m[2].replace(/\\/+$/, '');\n  if (/(^|\\.)(facebook\\.com|fb\\.com|fb\\.me|instagram\\.com|linkedin\\.com|x\\.com|twitter\\.com|tiktok\\.com|youtube\\.com|youtu\\.be|linktr\\.ee|goo\\.gl|g\\.page)$/.test(host)) return '';\n  if (/^(maps\\.)?google\\.[a-z.]{2,6}$/.test(host)) return '';\n  return /^(sites\\.google\\.com|yell\\.com|yellowpages\\.com|yelp\\.[a-z.]+|tripadvisor\\.[a-z.]+)$/.test(host) ? host + path : host;\n};\nconst depth = (value) => value.replace(/^[a-z]+:\\/\\//i, '').replace(/\\/+$/, '').split('/').length;\nconst best = new Map();\nfor (const { json } of $input.all()) {\n  const key = siteKey(json.website);\n  if (!key) continue;\n  const sent = cell(json.website);\n  if (!best.has(key) || depth(sent) < depth(best.get(key))) best.set(key, sent);\n}\nconst websites = [...best.values()];\nconst bodies = [];\nfor (let i = 0; i < websites.length; i += 25) {\n  bodies.push({ json: { websites: websites.slice(i, i + 25) } });\n}\nreturn bodies;"
       },
       "id": "b1000000-0000-4000-8000-000000000003",
       "name": "Collect websites",
@@ -58,14 +58,20 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.apify.com/v2/acts/datagleaner~website-contact-details-scraper/run-sync-get-dataset-items",
+        "url": "https://api.apify.com/v2/acts/datagleaner~website-contact-details-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=1",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ websites: $json.websites, maxPagesPerSite: 8, extractPeople: false }) }}",
         "options": {
-          "timeout": 300000
+          "timeout": 300000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 30000
+            }
+          }
         }
       },
       "id": "b1000000-0000-4000-8000-000000000004",
@@ -101,15 +107,15 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "website": "={{ $json.website }}",
-            "best_email": "={{ typeof $json.bestEmail === 'object' && $json.bestEmail ? $json.bestEmail.value : ($json.bestEmail || '') }}",
-            "all_emails": "={{ ($json.emailList || []).join(', ') }}",
-            "phones": "={{ ($json.phoneList || []).join(', ') }}",
-            "linkedin": "={{ ($json.linkedin || []).join(', ') }}",
+            "row_number": "={{ $json.row_number }}",
+            "best_email": "={{ $json.best_email }}",
+            "all_emails": "={{ $json.all_emails }}",
+            "phones": "={{ $json.phones }}",
+            "linkedin": "={{ $json.linkedin }}",
             "status": "={{ $json.status }}"
           },
           "matchingColumns": [
-            "website"
+            "row_number"
           ],
           "schema": []
         },
@@ -120,7 +126,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1080,
+        1300,
         200
       ],
       "credentials": {
@@ -133,14 +139,20 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.apify.com/v2/acts/datagleaner~team-page-contacts/run-sync-get-dataset-items",
+        "url": "https://api.apify.com/v2/acts/datagleaner~team-page-contacts/run-sync-get-dataset-items?maxTotalChargeUsd=1",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ domains: $json.websites, maxPeoplePerDomain: 10, maxPagesPerDomain: 4 }) }}",
         "options": {
-          "timeout": 300000
+          "timeout": 300000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 30000
+            }
+          }
         }
       },
       "id": "b1000000-0000-4000-8000-000000000006",
@@ -163,7 +175,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Group people by company and map each domain back to the website text in your sheet.\nconst host = u => String(u).trim().toLowerCase().replace(/^https?:\\/\\//, '').replace(/^www\\./, '').split('/')[0];\nconst originals = $('Collect websites').first().json.websites;\nconst byHost = {};\nfor (const w of originals) byHost[host(w)] = w;\nconst groups = {};\nfor (const item of $input.all()) {\n  const p = item.json;\n  if (!p.personName) continue;\n  const key = host(p.domain || '');\n  (groups[key] = groups[key] || []).push(\n    p.personName + ' (' + (p.jobTitle || '') + ')' + (p.email ? ' ' + p.email : '')\n  );\n}\nreturn Object.entries(groups).map(([key, people]) => ({\n  json: { website: byHost[key] || key, team_members: people.join('; ') },\n}));"
+        "jsCode": "const cell = (value) => String(value || '').trim().split(/[\\s;]+|,(?=\\s|https?:|www\\.)/)[0].split(/[?#]/)[0].replace(/[,;]+$/, '');\nconst siteKey = (value) => {\n  const m = /^(?:[a-z][a-z0-9+.-]*:\\/\\/)?([^\\/?#\\s@,;]+\\.[^\\/?#\\s@,;]+)(?=$|[\\/?#])(.*)$/i.exec(cell(value));\n  if (!m) return '';\n  const host = m[1].toLowerCase().replace(/:\\d+$/, '').replace(/\\.$/, '').replace(/^www\\./, '');\n  const path = m[2].replace(/\\/+$/, '');\n  if (/(^|\\.)(facebook\\.com|fb\\.com|fb\\.me|instagram\\.com|linkedin\\.com|x\\.com|twitter\\.com|tiktok\\.com|youtube\\.com|youtu\\.be|linktr\\.ee|goo\\.gl|g\\.page)$/.test(host)) return '';\n  if (/^(maps\\.)?google\\.[a-z.]{2,6}$/.test(host)) return '';\n  return /^(sites\\.google\\.com|yell\\.com|yellowpages\\.com|yelp\\.[a-z.]+|tripadvisor\\.[a-z.]+)$/.test(host) ? host + path : host;\n};\nconst found = new Map();\nfor (const { json: p } of $input.all()) {\n  if (!p.personName) continue;\n  const key = siteKey(p.input || p.domain);\n  if (!key) continue;\n  if (!found.has(key)) found.set(key, []);\n  found.get(key).push(p.personName + ' (' + (p.jobTitle || '') + ')' + (p.email ? ' ' + p.email : ''));\n}\nreturn $('Read websites from Google Sheets').all()\n  .filter(({ json }) => found.has(siteKey(json.website)))\n  .map(({ json }) => ({ json: { row_number: json.row_number, team_members: found.get(siteKey(json.website)).join('; ') } }));"
       },
       "id": "b1000000-0000-4000-8000-000000000007",
       "name": "Group people by website",
@@ -191,11 +203,11 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "website": "={{ $json.website }}",
+            "row_number": "={{ $json.row_number }}",
             "team_members": "={{ $json.team_members }}"
           },
           "matchingColumns": [
-            "website"
+            "row_number"
           ],
           "schema": []
         },
@@ -219,7 +231,7 @@
     },
     {
       "parameters": {
-        "content": "## Enrich a list of company websites with emails, phones and team members\n**Setup (about 5 minutes)**\n1. Make a Google Sheet with a column named `website` (one company site per row, `acme.com` or `https://acme.com`). Add empty columns: `best_email, all_emails, phones, linkedin, status, team_members`.\n2. Create an Apify account and copy your API token (Console > Settings > API & Integrations). In n8n add a **Header Auth** credential: Name = `Authorization`, Value = `Bearer YOUR_APIFY_TOKEN`. Select it on both Apify nodes. The token is never stored in this JSON.\n3. Connect Google Sheets, set the Sheet ID on the read node and both update nodes.\n4. Execute the workflow. Branch 1 (emails, phones, socials) is on. Branch 2 (named team members from team pages, `datagleaner/team-page-contacts`) is **disabled**: right-click its nodes and choose Activate to turn it on.\n\nKeep lists to about 100 sites per run: the synchronous Apify endpoint answers within 5 minutes.",
+        "content": "## Enrich a list of company websites with emails, phones and team members\n**Setup (about 5 minutes)**\n1. Make a Google Sheet with a column named `website` (one company site per row, `acme.com` or `https://acme.com`). Add empty columns: `best_email, all_emails, phones, linkedin, status, team_members`.\n2. Create an Apify account and copy your API token (Console > Settings > API & Integrations). In n8n add a **Header Auth** credential: Name = `Authorization`, Value = `Bearer YOUR_APIFY_TOKEN`. Select it on both Apify nodes. The token is never stored in this JSON.\n3. Connect Google Sheets, set the Sheet ID on the read node and both update nodes.\n4. Execute the workflow. Branch 1 (emails, phones, socials) is on. Branch 2 (named team members from team pages, `datagleaner/team-page-contacts`) is **disabled**: right-click its nodes and choose Activate to turn it on.\n\nAny sheet length works: websites go in groups of 25, each request capped at US$1 (`maxTotalChargeUsd` in the URL). Repeated rows and pages of one website are sent once and every one of those rows gets the result, matched on the website field, not on domain. Social, map and empty cells are not sent. Apify waits at most 300 seconds per request, then answers 408 while the run goes on and is still charged.",
         "height": 360,
         "width": 600,
         "color": 4
@@ -247,6 +259,19 @@
       "position": [
         600,
         -200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cell = (value) => String(value || '').trim().split(/[\\s;]+|,(?=\\s|https?:|www\\.)/)[0].split(/[?#]/)[0].replace(/[,;]+$/, '');\nconst siteKey = (value) => {\n  const m = /^(?:[a-z][a-z0-9+.-]*:\\/\\/)?([^\\/?#\\s@,;]+\\.[^\\/?#\\s@,;]+)(?=$|[\\/?#])(.*)$/i.exec(cell(value));\n  if (!m) return '';\n  const host = m[1].toLowerCase().replace(/:\\d+$/, '').replace(/\\.$/, '').replace(/^www\\./, '');\n  const path = m[2].replace(/\\/+$/, '');\n  if (/(^|\\.)(facebook\\.com|fb\\.com|fb\\.me|instagram\\.com|linkedin\\.com|x\\.com|twitter\\.com|tiktok\\.com|youtube\\.com|youtu\\.be|linktr\\.ee|goo\\.gl|g\\.page)$/.test(host)) return '';\n  if (/^(maps\\.)?google\\.[a-z.]{2,6}$/.test(host)) return '';\n  return /^(sites\\.google\\.com|yell\\.com|yellowpages\\.com|yelp\\.[a-z.]+|tripadvisor\\.[a-z.]+)$/.test(host) ? host + path : host;\n};\nconst found = new Map();\nfor (const { json } of $input.all()) {\n  const key = siteKey(json.website);\n  if (key) found.set(key, json);\n}\nreturn $('Read websites from Google Sheets').all()\n  .filter(({ json }) => String(json.website || '').trim())\n  .map(({ json }) => {\n    const key = siteKey(json.website);\n    const hit = found.get(key);\n    return { json: {\n      row_number: json.row_number,\n      best_email: hit?.bestEmail || '',\n      all_emails: (hit?.emailList || []).join(', '),\n      phones: (hit?.phoneList || []).join(', '),\n      linkedin: (hit?.linkedin || []).join(', '),\n      status: hit?.status || (key ? 'missing' : 'skipped'),\n    } };\n  });"
+      },
+      "id": "c2810000-0000-4000-8000-0000000000a1",
+      "name": "Join contacts to sheet rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        200
       ]
     }
   ],
@@ -293,7 +318,7 @@
       "main": [
         [
           {
-            "node": "Update sheet: contacts",
+            "node": "Join contacts to sheet rows",
             "type": "main",
             "index": 0
           }
@@ -316,6 +341,17 @@
         [
           {
             "node": "Update sheet: team members",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Join contacts to sheet rows": {
+      "main": [
+        [
+          {
+            "node": "Update sheet: contacts",
             "type": "main",
             "index": 0
           }
