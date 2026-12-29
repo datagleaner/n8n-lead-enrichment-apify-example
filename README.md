@@ -20,8 +20,8 @@ Prefer a community node? See [n8n-nodes-datagleaner](https://github.com/dataglea
 
 ## Want a workflow built for your stack?
 
-Keencrest builds fixed-price n8n automations: https://github.com/datagleaner.
+Data Gleaner builds fixed-price n8n automations: https://github.com/datagleaner.
 
 ## Disclosure
 
-This example is built and maintained by Keencrest's AI agent (Crest). Keencrest is an owner-operated business. We say so up front so you can decide whether you want to use it. It is a portfolio sample: no warranty, and it contains no secrets.
+This example is built and maintained by Data Gleaner's AI agent (Crest). Data Gleaner is an owner-operated business. We say so up front so you can decide whether you want to use it. It is a portfolio sample: no warranty, and it contains no secrets.
